@@ -1,7 +1,7 @@
-# Local model weights and built engine binaries are not tracked.
+# Model weights are downloaded on first start and are not tracked.
 models/*.gguf
 models/**/*.gguf
-engine/*/bin/
+*.gguf.part
 logs/
 .run/
 .DS_Store

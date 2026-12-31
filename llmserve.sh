@@ -9,9 +9,12 @@ set -uo pipefail
 # Status: ./llmserve.sh status
 # List:   ./llmserve.sh models
 #
-# MODEL picks both the engine and the checkpoint. Every setting below can be
-# given as a trailing KEY=VALUE argument or as an environment variable; an
-# unknown KEY= is rejected so a typo does not silently start at defaults.
+# MODEL picks both the engine and the checkpoint. The engine binaries are in
+# this repo; a missing checkpoint is downloaded from Hugging Face on first start
+# (resumable, size-verified) and later starts run straight from models/.
+# Every setting below can be given as a trailing KEY=VALUE argument or as an
+# environment variable; an unknown KEY= is rejected so a typo does not silently
+# start at defaults.
 
 SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 cd "$SCRIPT_DIR" || exit 1
@@ -72,6 +75,7 @@ settings, as arguments or environment variables, all optional:
   SPEC_DRAFT_N_MAX=      --spec-draft-n-max
   SPEC_DRAFT_P_MIN=      --spec-draft-p-min
   DRAFT=                 separate draft model path (-md / --spec-draft-model)
+  NO_DOWNLOAD=1          fail instead of downloading a missing checkpoint
   LOOPS=                 dory2: dory2.num_loops override (--override-kv)
   KV_MODE=               dory2: dory2.recurrent_kv_cache_mode (per_loop|last_loop)
   OVERRIDE_KV=           extra --override-kv entries, comma-separated KEY=TYPE:VALUE
@@ -189,19 +193,21 @@ status_server() {
 
 list_models() {
   printf '%-7s %-12s %-64s %s\n' MODEL ENGINE MODEL_FILE STATUS
-  list_one bonsai llama-prism models/Ternary-Bonsai-2.5-27B-PQ2_0-mtp.gguf
-  list_one dory2 llama-dory models/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16.gguf
-  list_one qwen4 llama-qwen4 "models/Qwen4-35B-A3B/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf"
+  list_one bonsai llama-prism models/Ternary-Bonsai-2.5-27B-PQ2_0-mtp.gguf 7492338944
+  list_one dory2 llama-dory models/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16.gguf 8243634912
+  list_one qwen4 llama-qwen4 "models/Qwen4-35B-A3B/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf" 32036540704
 }
 
 list_one() {
-  local m="$1" e="$2" f="$3" bin="$ENGINE_ROOT/$2/bin/llama-server" path="$SCRIPT_DIR/$3" st
+  local m="$1" e="$2" f="$3" want="${4:-0}" bin="$ENGINE_ROOT/$2/bin/llama-server" path="$SCRIPT_DIR/$3" st=""
   [ -x "$bin" ] || st="no engine"
   if [ -f "$path" ]; then
     case "$f" in
       *-00001-of-*) st="${st:+$st; }model $(du -sh "$(dirname "$path")" | cut -f1) (shards)" ;;
       *) st="${st:+$st; }model $(du -h "$path" | cut -f1)" ;;
     esac
+  elif [ "$want" -gt 0 ] 2>/dev/null; then
+    st="${st:+$st; }no model (will download $(human_bytes "$want"))"
   else
     st="${st:+$st; }no model"
   fi
@@ -211,6 +217,29 @@ list_one() {
 
 human_bytes() {
   awk -v b="$1" 'BEGIN { printf "%.1f GB", b/1000000000 }'
+}
+
+# Fetch one checkpoint if it is absent or incomplete. Downloads go to a .part
+# file (resumable) and only move into place at the exact expected byte size.
+ensure_file() {
+  local rel="$1" url="$2" want="$3" path="$SCRIPT_DIR/$1" part="$SCRIPT_DIR/$1.part" have=0 got=0
+  [ -f "$path" ] && have=$(stat -f %z "$path" 2>/dev/null || echo 0)
+  if [ "$have" = "$want" ]; then return 0; fi
+  if [ "${NO_DOWNLOAD:-0}" = 1 ]; then
+    fail "model file missing or incomplete: $rel (NO_DOWNLOAD=1). Nothing was stopped."
+  fi
+  mkdir -p "$(dirname "$path")"
+  if [ -f "$path" ] && [ "$have" != "$want" ]; then mv -f "$path" "$part"; fi
+  echo "downloading $rel ($(human_bytes "$want")) from Hugging Face..."
+  echo "  $url"
+  echo "  (resumable: re-run this command if it is interrupted)"
+  curl -fL --retry 5 --retry-delay 3 -C - -o "$part" "$url" || fail "download failed: $rel. Re-run to resume. Nothing was stopped."
+  got=$(stat -f %z "$part" 2>/dev/null || echo 0)
+  if [ "$got" != "$want" ]; then
+    fail "$rel is $got bytes, expected $want. Re-run to resume. Nothing was stopped."
+  fi
+  mv -f "$part" "$path"
+  echo "downloaded $rel"
 }
 
 # ---- dispatch ---------------------------------------------------------------
@@ -239,7 +268,7 @@ for a in "$@"; do
     LOAD_MODE|LAZY_MODE|OVERRIDE_TENSOR|CPU_MOE|N_CPU_MOE|PLE|\
     MOE_CACHE_FIT|MOE_CACHE_MIB|MOE_CACHE_HOST_MIB|MOE_CACHE_CPU_SHARE|\
     SPEC_TYPE|SPEC_DRAFT_N_MAX|SPEC_DRAFT_P_MIN|DRAFT|\
-    LOOPS|KV_MODE|OVERRIDE_KV|EXTRA|ENGINE|MODEL_FILE|LOG|FOREGROUND|READY_TIMEOUT) ;;
+    LOOPS|KV_MODE|OVERRIDE_KV|EXTRA|ENGINE|MODEL_FILE|LOG|FOREGROUND|READY_TIMEOUT|NO_DOWNLOAD) ;;
     *) echo "ERROR: unknown setting: $k" >&2; echo; usage; exit 1 ;;
   esac
 done
@@ -249,6 +278,7 @@ PORT="${PORT:-8080}"
 JINJA="${JINJA:-1}"
 READY_TIMEOUT="${READY_TIMEOUT:-180}"
 FOREGROUND="${FOREGROUND:-0}"
+MODEL_FILE_USER="${MODEL_FILE:-}"
 
 # Per-profile defaults. An explicitly supplied env var or KEY=VALUE wins.
 case "$MODEL" in
@@ -268,6 +298,7 @@ case "$MODEL" in
     SPEC_TYPE="${SPEC_TYPE:-draft-mtp}"
     SPEC_DRAFT_N_MAX="${SPEC_DRAFT_N_MAX:-1}"
     SPEC_DRAFT_P_MIN="${SPEC_DRAFT_P_MIN:-0.6}"
+    DOWNLOAD_LIST="models/Ternary-Bonsai-2.5-27B-PQ2_0-mtp.gguf|https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF/resolve/main/Ternary-Bonsai-2.5-27B-PQ2_0-mtp.gguf|7492338944"
     ;;
   dory2)
     ENGINE_NAME="${ENGINE:-llama-dory}"
@@ -291,6 +322,7 @@ case "$MODEL" in
     NO_CONTEXT_SHIFT="${NO_CONTEXT_SHIFT:-1}"
     LOOPS="${LOOPS:-2}"
     KV_MODE="${KV_MODE:-per_loop}"
+    DOWNLOAD_LIST="models/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16.gguf|https://huggingface.co/nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-GGUF/resolve/main/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16.gguf|8243634912"
     ;;
   qwen4)
     ENGINE_NAME="${ENGINE:-llama-qwen4}"
@@ -312,6 +344,8 @@ case "$MODEL" in
     MOE_CACHE_FIT="${MOE_CACHE_FIT:-1}"
     SPEC_TYPE="${SPEC_TYPE:-draft-mtp}"
     SPEC_DRAFT_N_MAX="${SPEC_DRAFT_N_MAX:-2}"
+    DOWNLOAD_LIST="models/Qwen4-35B-A3B/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf|https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf|20516282464
+models/Qwen4-35B-A3B/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf|https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf|11520258240"
     ;;
   *) echo "ERROR: unknown MODEL: $MODEL" >&2; echo; usage; exit 1 ;;
 esac
@@ -329,8 +363,15 @@ esac
 LOG="${LOG:-$LOG_DIR/$MODEL.log}"
 
 [ -x "$BIN" ] || fail "engine binary not found or not executable: $BIN"
-[ -f "$MODEL_PATH" ] || fail "model file not found: $MODEL_PATH
-  download it into $MODEL_ROOT or pass MODEL_FILE=/path/to/model.gguf. Nothing was stopped."
+if [ -n "$MODEL_FILE_USER" ]; then
+  [ -f "$MODEL_PATH" ] || fail "model file not found: $MODEL_PATH. Nothing was stopped."
+else
+  while IFS='|' read -r rel url want; do
+    [ -n "$rel" ] || continue
+    ensure_file "$rel" "$url" "$want"
+  done <<< "${DOWNLOAD_LIST:-}"
+  [ -f "$MODEL_PATH" ] || fail "model file not found: $MODEL_PATH. Nothing was stopped."
+fi
 
 # A checkpoint larger than RAM is fine when it is memory-mapped and pageable
 # from NVMe (mmap + lazy engram). Warn about the tight fit instead of refusing.

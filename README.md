@@ -1,15 +1,40 @@
 # M4MacLocalAI24GB
 
-Local llama.cpp model servers for a 24 GB Apple Silicon Mac with Metal, driven
-by one script (`llmserve.sh`).
+Local llama.cpp model servers for an Apple Silicon Mac with Metal, driven by
+one script (`llmserve.sh`).
+
+## Quick start
+
+**Requirements:** Apple Silicon Mac (M-series), macOS 15 or later, Metal.
+`qwen4` expects about 24 GB of unified memory; `bonsai` and `dory2` run in
+much less. Disk: ~7.5 GB (bonsai), ~8.2 GB (dory2), ~32 GB (qwen4).
+
+```bash
+git clone https://github.com/emidgett1969/M4MacLocalAI24GB.git
+cd M4MacLocalAI24GB
+./llmserve.sh qwen4        # or: ./llmserve.sh bonsai / dory2
+```
+
+The prebuilt Metal engines are included in the repo under `engine/`. The first
+time a profile starts, `llmserve.sh` downloads its checkpoint from Hugging Face
+into `models/` (progress shown, resumable, size-checked), then starts the
+server. Later runs start straight away. The server listens on
+`http://127.0.0.1:8080/v1` (OpenAI-compatible); open `http://127.0.0.1:8080`
+for the built-in web UI, or point any client at it.
+
+```bash
+./llmserve.sh models       # profiles, installed sizes, and what will be downloaded
+./llmserve.sh status       # pid, endpoint, /health
+./llmserve.sh stop         # stop the server
+```
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
 | `llmserve.sh` | Single entry point: start a profile, stop, status, list models |
-| `models/` | GGUF checkpoints (not tracked in git) |
-| `engine/<name>/bin/` | llama.cpp engine builds (not tracked in git) |
+| `models/` | GGUF checkpoints, downloaded on first start (not tracked in git) |
+| `engine/<name>/bin/` | Prebuilt llama.cpp engines (Apple Silicon, Metal, macOS 15+), included in this repo |
 | `logs/` | Server logs (not tracked in git) |
 | `.run/` | pid and current-profile state (not tracked in git) |
 
@@ -46,16 +71,26 @@ BATCH UBATCH CTK CTV TEMP TOP_P TOP_K MIN_P REPEAT_PENALTY PRESENCE_PENALTY
 JINJA REASONING NO_CONTEXT_SHIFT LOAD_MODE LAZY_MODE OVERRIDE_TENSOR
 CPU_MOE N_CPU_MOE MOE_CACHE_FIT MOE_CACHE_MIB MOE_CACHE_HOST_MIB
 MOE_CACHE_CPU_SHARE PLE SPEC_TYPE SPEC_DRAFT_N_MAX SPEC_DRAFT_P_MIN DRAFT
-LOOPS KV_MODE OVERRIDE_KV EXTRA LOG FOREGROUND READY_TIMEOUT
+LOOPS KV_MODE OVERRIDE_KV EXTRA LOG FOREGROUND READY_TIMEOUT NO_DOWNLOAD
 ```
+
+`NO_DOWNLOAD=1 ./llmserve.sh qwen4` skips the first-run download and reports
+what is missing instead. `MODEL_FILE=/path/to/model.gguf` uses your own file.
 
 ## Engines
 
-- `engine/llama-prism` — PrismML llama.cpp fork, build 12335 (commit `2a9effa08`,
-  built 2026-12-07). Needed for Ternary Bonsai PQ2_0 and its MTP draft head.
-  Also carries `qwen4exp` support.
+The prebuilt binaries are committed under `engine/<name>/bin/` (Apple Silicon
+arm64, macOS 15+, Metal; `@loader_path` rpath so the folder can move). All are
+MIT-licensed llama.cpp builds; see `engine/llama-dory/LICENSE` and
+`engine/llama-qwen4/LICENSE` (the PrismML build includes its `bin/LICENSE`).
+You only need the build recipes below to rebuild them yourself.
+
+- `engine/llama-prism` — `PrismML-Eng/llama.cpp`, branch `prism`, commit
+  `2a9effa088d9a7e42be223a108c3a9e1e2314eb9` (build 12335, 2026-12-07).
+  Needed for Ternary Bonsai PQ2_0 and its MTP draft head. Also carries
+  `qwen4exp` support.
 - `engine/llama-qwen4` — `ggml-org/llama.cpp` master at commit `4a14631`
-  (built 2026-12-30). Needed for Qwen4-35B-A3B: it has the `qwen4`
+  (2026-12-30). Needed for Qwen4-35B-A3B: it has the `qwen4`
   pre-tokenizer (the other two engines fail with `unknown pre-tokenizer type:
   'qwen4'`), lazy PLE/Engram rows, MTP and the MoE cache/offload options.
   Built with `-DGGML_CPU_REPACK=OFF` (same cmake recipe as `llama-dory` plus
@@ -91,12 +126,18 @@ LOOPS KV_MODE OVERRIDE_KV EXTRA LOG FOREGROUND READY_TIMEOUT
 
 ## Models
 
-- `Ternary-Bonsai-2.5-27B-PQ2_0-mtp.gguf` (7.5 GB) — PQ2_0 ternary quant,
-  only loads with the PrismML fork.
+`llmserve.sh` downloads this profile's files from these Hugging Face repos on
+first start (URLs and exact byte sizes live in the profile blocks):
+
+- `Ternary-Bonsai-2.5-27B-PQ2_0-mtp.gguf` (7.49 GB) — PQ2_0 ternary quant
+  with MTP head, from `prism-ml/Ternary-Bonsai-2.5-27B-GGUF`; needs the
+  PrismML engine.
 - `NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16.gguf` (8.24 GB) — from
   `nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-GGUF`. Community quants exist for
   the same model if a smaller/faster file is wanted (e.g.
   `maternion/Nemotron-Labs-Dory2.0-4B-GGUF` Q4_K_M is 2.76 GB).
+- `Qwen4-35B-A3B/Qwen4-35B-A3B-UD-IQ4_XS-0000{1,2}-of-00002.gguf`
+  (20.5 GB + 11.5 GB) — from `unsloth/Qwen4-35B-A3B-GGUF`.
 
 ### Qwen4-35B-A3B (4-bit, Engram on NVMe)
 
