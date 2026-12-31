@@ -47,7 +47,7 @@ settings, as arguments or environment variables, all optional:
   ALIAS=                 served model name (per profile)
   ENGINE=                engine directory under engine/ (overrides the profile)
   MODEL_FILE=            checkpoint path (overrides the profile; relative to this dir)
-  CTX=                   context length (per profile)
+  CTX=32768              context length (all profiles default to 32768)
   NGL=                   GPU layers to offload (-ngl)
   PARALLEL=1             server slots (-np)
   PREDICT=               default max tokens per response (-n)
