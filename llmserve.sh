@@ -233,7 +233,12 @@ ensure_file() {
   echo "downloading $rel ($(human_bytes "$want")) from Hugging Face..."
   echo "  $url"
   echo "  (resumable: re-run this command if it is interrupted)"
-  curl -fL --retry 5 --retry-delay 3 -C - -o "$part" "$url" || fail "download failed: $rel. Re-run to resume. Nothing was stopped."
+  if [ -s "$part" ]; then
+    curl -fL --retry 5 --retry-delay 3 -C - -o "$part" "$url" || fail "download failed: $rel. Re-run to resume. Nothing was stopped."
+  else
+    rm -f "$part"
+    curl -fL --retry 5 --retry-delay 3 -o "$part" "$url" || fail "download failed: $rel. Re-run to resume. Nothing was stopped."
+  fi
   got=$(stat -f %z "$part" 2>/dev/null || echo 0)
   if [ "$got" != "$want" ]; then
     fail "$rel is $got bytes, expected $want. Re-run to resume. Nothing was stopped."
