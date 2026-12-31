@@ -1,0 +1,7 @@
+# Local model weights and built engine binaries are not tracked.
+models/*.gguf
+models/**/*.gguf
+engine/*/bin/
+logs/
+.run/
+.DS_Store
