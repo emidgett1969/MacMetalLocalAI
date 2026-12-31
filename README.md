@@ -190,3 +190,16 @@ tok/s prompt, ~8 GB RSS.
 ./llmserve.sh qwen4 MOE_CACHE_FIT=0   # no GPU expert cache (~12 tok/s)
 ./llmserve.sh qwen4 MOE_CACHE_MIB=6144
 ```
+
+
+## Measured speed
+
+Numbers from a brief start-up sample on an M4 Mac Pro, 24 GB: one short request
+per profile right after the server reports ready (so the first request also
+pays cold reads from disk).
+
+| Profile | Decode |
+| --- | --- |
+| `bonsai` | ~22 tok/s |
+| `dory2` | ~21 tok/s |
+| `qwen4` | ~26 tok/s |
