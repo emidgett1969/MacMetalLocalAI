@@ -179,7 +179,7 @@ What the profile does:
   Non-thinking: `REASONING=off TEMP=0.7 TOP_P=0.8 PRESENCE_PENALTY=1.5`.
 
 Measured on a 24 GB Apple Silicon Mac with the MoE cache: ~33 tok/s decode (MTP accept ~66%),
-~28 tok/s prompt, ~12 GB RSS, 32K context, ~35 s startup (the cache warms by
+~28 tok/s prompt, ~12 GB RSS, 64K context, ~35 s startup (the cache warms by
 reading 11.7 GB from NVMe). With `MOE_CACHE_FIT=0`: ~12 tok/s decode, ~11
 tok/s prompt, ~8 GB RSS.
 
@@ -207,33 +207,34 @@ pays cold reads from disk).
 
 ## Context size
 
-All three profiles load **32,768 tokens by default** (`CTX=32768`, set in the
-profile blocks of `llmserve.sh`). Select another size with `CTX=`, for example:
+All three profiles load **65,536 tokens by default** (`CTX=65536`, set in the
+profile blocks of `llmserve.sh`). Select another size with `CTX=`; for a
+smaller-memory Mac (e.g. 16 GB) use `CTX=32768`:
 
 ```bash
-./llmserve.sh bonsai CTX=65536
+./llmserve.sh qwen4 CTX=32768
+./llmserve.sh bonsai CTX=131072
 ./llmserve.sh dory2 CTX=131072
-./llmserve.sh qwen4 CTX=65536
 ```
 
-If you raise `CTX`, also set the matching `contextWindow` on that model in
+If you change `CTX`, also set the matching `contextWindow` on that model in
 your client config (e.g. `~/.prime/agent/models.json`); `maxTokens` must stay
 below it. Measured KV allocation and RSS on 24 GB (KV at f16, the profile
 default):
 
-| Profile | KV per token | 32K (default) | 64K | 128K | 256K |
+| Profile | KV per token | 32K | 64K (default) | 128K | 256K |
 |---|---|---|---|---|---|
 | `bonsai` | ~68 KiB (16 attn layers + MTP layer) | 2.2 GiB KV · 9.8 GB RSS | 4.4 GiB · 11.6 GB measured | ~8.7 GiB · ~16 GB | ~17 GiB — won't fit |
 | `dory2` | 36 KiB (9 attn layers) | 1.1 GiB · 8.9 GB | 2.3 GiB · ~10.5 GB | 4.5 GiB · 12.5 GB measured | ~9 GiB · ~16.5 GB, tight |
 | `qwen4` | ~25 KiB (10 attn layers + indexer) | 0.8 GiB · 12 GB (11.7 GB MoE cache) | 1.7 GiB · 12.7 GB (cache 10.7 GB) | ~3.5 GiB · ~14.5 GB (cache ~9 GB) | ~7 GiB · ~16–17 GB (cache ~5.5 GB) |
 
-- **All three:** **65536** is the safe, comfortable step up from 32768.
-- **`bonsai`:** 32768 or 65536. 131072 technically fits memory-wise (~16 GB RSS
+- **All three:** **65536** is the default; 32768 is the safe fallback for
+  smaller-memory Macs.
+- **`bonsai`:** 65536 default. 131072 technically fits memory-wise (~16 GB RSS
   + macOS) but is tight; 262144 does not fit.
-- **`dory2`:** 65536 or 131072 are comfortable. 262144 is the only profile
+- **`dory2`:** 65536 default; 131072 is comfortable. 262144 is the only profile
   where the full native window still fits memory, but is close to the limit.
-- **`qwen4`:** 65536 is the sweet spot; 131072 is fine (the auto MoE cache
-  shrinks from 11.7 to ~9 GB). 262144 is memory-possible but the GPU cache
-  drops to ~5.5 GB, so decode gets noticeably slower. Above that, the KV +
-  model exceeds the Metal working-set budget.
-
+- **`qwen4`:** 65536 default; 131072 is fine (the auto MoE cache shrinks from
+  10.7 to ~9 GB). 262144 is memory-possible but the GPU cache drops to ~5.5 GB,
+  so decode gets noticeably slower. Above that, the KV + model exceeds the
+  Metal working-set budget.

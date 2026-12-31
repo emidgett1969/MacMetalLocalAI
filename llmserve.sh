@@ -47,7 +47,7 @@ settings, as arguments or environment variables, all optional:
   ALIAS=                 served model name (per profile)
   ENGINE=                engine directory under engine/ (overrides the profile)
   MODEL_FILE=            checkpoint path (overrides the profile; relative to this dir)
-  CTX=32768              context length (all profiles default to 32768)
+  CTX=65536              context length (all profiles default to 65536; use 32768 on smaller Macs)
   NGL=                   GPU layers to offload (-ngl)
   PARALLEL=1             server slots (-np)
   PREDICT=               default max tokens per response (-n)
@@ -291,7 +291,7 @@ case "$MODEL" in
     ENGINE_NAME="${ENGINE:-llama-prism}"
     MODEL_FILE="${MODEL_FILE:-models/Ternary-Bonsai-2.5-27B-PQ2_0-mtp.gguf}"
     ALIAS="${ALIAS:-ternary-bonsai-2.5-27b}"
-    CTX="${CTX:-32768}"
+    CTX="${CTX:-65536}"
     NGL="${NGL:-99}"
     PARALLEL="${PARALLEL:-1}"
     PREDICT="${PREDICT:-8192}"
@@ -309,7 +309,7 @@ case "$MODEL" in
     ENGINE_NAME="${ENGINE:-llama-dory}"
     MODEL_FILE="${MODEL_FILE:-models/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16.gguf}"
     ALIAS="${ALIAS:-dory2}"
-    CTX="${CTX:-32768}"
+    CTX="${CTX:-65536}"
     NGL="${NGL:-99}"
     PARALLEL="${PARALLEL:-1}"
     PREDICT="${PREDICT:-8192}"
@@ -333,7 +333,7 @@ case "$MODEL" in
     ENGINE_NAME="${ENGINE:-llama-qwen4}"
     MODEL_FILE="${MODEL_FILE:-models/Qwen4-35B-A3B/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf}"
     ALIAS="${ALIAS:-qwen4}"
-    CTX="${CTX:-32768}"
+    CTX="${CTX:-65536}"
     NGL="${NGL:-99}"
     PARALLEL="${PARALLEL:-1}"
     PREDICT="${PREDICT:-8192}"
