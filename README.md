@@ -1,4 +1,4 @@
-# M4MacLocalAI24GB
+# MacMetalLocalAI
 
 Local llama.cpp model servers for an Apple Silicon Mac with Metal, driven by
 one script (`llmserve.sh`).
@@ -10,8 +10,8 @@ one script (`llmserve.sh`).
 much less. Disk: ~7.5 GB (bonsai), ~8.2 GB (dory2), ~32 GB (qwen4).
 
 ```bash
-git clone https://github.com/emidgett1969/M4MacLocalAI24GB.git
-cd M4MacLocalAI24GB
+git clone https://github.com/emidgett1969/MacMetalLocalAI.git
+cd MacMetalLocalAI
 ./llmserve.sh qwen4        # or: ./llmserve.sh bonsai / dory2
 ```
 
